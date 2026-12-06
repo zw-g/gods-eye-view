@@ -9,6 +9,7 @@ import { createGevActionRunner, showStreetLevel } from '../voice/gevActions.js';
 import { styleFixture } from '../testSupport/styleFixture.mjs';
 import { fakeLayerManager } from '../testSupport/fakeLayerManager.mjs';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
+import { until } from '../testSupport/until.mjs';
 import assert from 'node:assert/strict';
 import { useCctvStore } from './stores/cctv.js';
 import { useLiveStore } from './stores/live.js';
@@ -422,13 +423,20 @@ async function openLayerCards() {
   await nextTick();
 }
 
-// These small catalogs fit in one scheduled spatial-index build. The
-// layer cards are then opened: these tests read their rows (the fold has a
-// test of its own).
-async function settleInspectorIndex({ fold = false } = {}) {
+// A catalog under 64 points always fits in one scheduled spatial-index
+// build. A larger one builds in 2 ms slices, a timer turn each, so the turns
+// it takes depend on the machine's load: `loaded` names a card to wait for
+// until it leaves its Loading state. The layer cards are then opened: these
+// tests read their rows (the fold has a test of its own).
+async function settleInspectorIndex({ fold = false, loaded = null } = {}) {
   await nextTick();
   await new Promise((resolve) => setTimeout(resolve, 0));
   await nextTick();
+  if (loaded)
+    await until(() => {
+      const card = document.querySelector(loaded);
+      return card && !/Loading/.test(card.textContent);
+    });
   if (!fold) await openLayerCards();
 }
 
@@ -16099,7 +16107,7 @@ test('Overhead aircraft past its listed rows are counted, not dropped', async (t
   ]);
   setOverheadRangeKm(50);
   cards.setView({ ...localView(), heightM: 2_000 });
-  await settleInspectorIndex();
+  await settleInspectorIndex({ loaded: '.layer-card[data-layer="flights"]' });
   const card = $('.layer-card[data-layer="flights"]');
   assert.match(
     card.textContent,
@@ -16139,7 +16147,9 @@ test('a place card counts Overhead aircraft past its listed rows', async (t) => 
   setOverheadRangeKm(50);
   cards.setView(localView());
   cards.select({ layerId: 'earthquakes', id: 'q1' }, { fly: false });
-  await settleInspectorIndex();
+  await settleInspectorIndex({
+    loaded: '#entity-card [data-spatial-layer="flights"]',
+  });
   const block = $('#entity-card [data-spatial-layer="flights"]');
   assert.match(
     block.getAttribute('aria-label'),
